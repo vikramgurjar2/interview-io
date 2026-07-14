@@ -1,0 +1,65 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"] 
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [vector] // Just the provider and the AI extension!
+}
+
+model User {
+  id           String        @id @default(cuid())
+  email        String        @unique
+  name         String?
+  passwordHash String
+  createdAt    DateTime      @default(now())
+  sessions     Session[]
+  conversations Conversation[]
+  documents     CandidateDocument[]
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  tokenHash String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Conversation {
+  id        String    @id @default(cuid())
+  title     String
+  userId    String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages  Message[]
+}
+
+model Message {
+  id             String       @id @default(cuid())
+  role           MessageRole
+  content        String
+  conversationId String
+  createdAt      DateTime     @default(now())
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+}
+
+enum MessageRole {
+  user
+  assistant
+  system
+}
+
+model CandidateDocument {
+  id        String   @id @default(cuid())
+  userId    String   
+  content   String   
+  embedding Unsupported("vector(3072)")? 
+  createdAt DateTime @default(now())
+  
+  // <-- 3. EXPLICIT RELATION MAPPER ADDED HERE
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade) 
+}
