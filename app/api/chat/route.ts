@@ -20,13 +20,16 @@ async function generateReply(messages: OpenAIMessage[]) {
       Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
     },
     body: JSON.stringify({
-      model: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
+      model: process.env.OPENAI_MODEL ?? "llama3-8b-8192", // <-- Fixed to a valid Groq model
       messages,
       temperature: 0.4,
+      // Removed outputDimensionality from here!
     }),
   });
 
   if (!response.ok) {
+    const errorText = await response.text();
+    console.error("🔥 GROQ ERROR:", errorText);
     throw new Error(`OpenAI request failed with ${response.status}`);
   }
 
@@ -37,115 +40,7 @@ async function generateReply(messages: OpenAIMessage[]) {
   return data.choices?.[0]?.message?.content?.trim() ?? "I could not produce a reply.";
 }
 
-// export async function POST(request: Request) {
-//   const user = await getCurrentUser();
-//   if (!user) {
-//     return NextResponse.json({ error: "You must be signed in." }, { status: 401 });
-//   }
 
-//   const body = (await request.json().catch(() => null)) as {
-//     conversationId?: string;
-//     message?: string;
-//     messages?: OpenAIMessage[];
-//   } | null;
-
-//   const conversationId = body?.conversationId;
-//   const content = body?.message?.trim();
-
-//   if (!conversationId || !content) {
-//     return NextResponse.json({ error: "A conversation and message are required." }, { status: 400 });
-//   }
-
-//   if (user.id === "demo-user") {
-//     const prompt: OpenAIMessage[] = [
-//       {
-//         role: "system",
-//         content:
-//           "You are a concise assistant in demo mode. Use the provided recent messages as context.",
-//       },
-//       ...(body?.messages ?? []).map((message) => ({
-//         role: message.role,
-//         content: message.content,
-//       })),
-//     ];
-
-//     const replyText = await generateReply(prompt);
-//     return NextResponse.json({
-//       userMessageId: `demo-user-${Date.now()}`,
-//       reply: {
-//         id: `demo-assistant-${Date.now()}`,
-//         role: "assistant",
-//         content: replyText,
-//       },
-//     });
-//   }
-
-//   const conversation = await prisma.conversation.findFirst({
-//     where: { id: conversationId, userId: user.id },
-//     include: {
-//       messages: {
-//         orderBy: { createdAt: "asc" },
-//         take: 20,
-//       },
-//     },
-//   });
-
-//   if (!conversation) {
-//     return NextResponse.json({ error: "Conversation not found." }, { status: 404 });
-//   }
-
-//   const userMessage = await prisma.message.create({
-//     data: {
-//       conversationId,
-//       role: "user",
-//       content,
-//     },
-//   });
-
-//   const prompt: OpenAIMessage[] = [
-//     {
-//       role: "system",
-//       content:
-//         "You are a concise assistant. Use the conversation history as working context and clearly separate facts from assumptions.",
-//     },
-//     ...conversation.messages.map((message) => ({
-//       role: message.role,
-//       content: message.content,
-//     })),
-//     { role: "user", content },
-//   ];
-
-//   try {
-//     const replyText = await generateReply(prompt);
-//     const reply = await prisma.message.create({
-//       data: {
-//         conversationId,
-//         role: "assistant",
-//         content: replyText,
-//       },
-//     });
-
-//     await prisma.conversation.update({
-//       where: { id: conversationId },
-//       data: { title: content.slice(0, 60) || conversation.title },
-//     });
-
-//     return NextResponse.json({
-//       userMessageId: userMessage.id,
-//       reply: {
-//         id: reply.id,
-//         role: reply.role,
-//         content: reply.content,
-//       },
-//     });
-//   }  catch (error) {
-//     console.error("OpenAI Error:", error); // <-- Add this line to reveal the real error!
-//     return NextResponse.json(
-//       { error: "The AI provider could not be reached. Your message was still saved." },
-//       { status: 502 },
-//     );
-//   }
-// }
 export async function POST(request: Request) {
   try {
     // 1. Authenticate the user securely
@@ -198,7 +93,8 @@ export async function POST(request: Request) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model: "models/gemini-embedding-2",
-          content: { parts: [{ text: message }] }
+          content: { parts: [{ text: message }] },
+          outputDimensionality: 768 // <-- ADDED HERE IN THE EMBEDDING API
         }),
       }
     );
@@ -209,12 +105,22 @@ export async function POST(request: Request) {
     const vectorString = JSON.stringify(questionVector);
 
     // Search ONLY this specific user's portfolio chunks
+    // const matches: any[] = await prisma.$queryRaw`
+    //   SELECT content 
+    //   FROM "CandidateDocument" 
+    //   WHERE "userId" = ${user.id} 
+    //   ORDER BY embedding <=> ${vectorString}::vector 
+    //   LIMIT 3
+    // `;
+    // Search the chunks, joining the CandidateDocument to ensure it belongs to the user and is active
     const matches: any[] = await prisma.$queryRaw`
-      SELECT content 
-      FROM "CandidateDocument" 
-      WHERE "userId" = ${user.id} 
-      ORDER BY embedding <=> ${vectorString}::vector 
-      LIMIT 3
+      SELECT dc.content 
+      FROM "DocumentChunk" dc
+      JOIN "CandidateDocument" cd ON dc."documentId" = cd.id
+      WHERE cd."userId" = ${user.id} 
+        AND cd."isActive" = true
+      ORDER BY dc.embedding <=> ${vectorString}::vector 
+      LIMIT 5
     `;
 
     const contextText = matches.map((m) => m.content).join("\n\n---\n\n");

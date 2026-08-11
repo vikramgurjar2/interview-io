@@ -36,6 +36,7 @@ model Conversation {
   updatedAt DateTime  @updatedAt
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages  Message[]
+  jobContext JobContext?
 }
 
 model Message {
@@ -54,12 +55,34 @@ enum MessageRole {
 }
 
 model CandidateDocument {
-  id        String   @id @default(cuid())
-  userId    String   
-  content   String   
-  embedding Unsupported("vector(3072)")? 
-  createdAt DateTime @default(now())
+  id        String          @id @default(cuid())
+  userId    String
+  filename  String
+  isActive  Boolean         @default(true)
+  createdAt DateTime        @default(now())
   
-  // <-- 3. EXPLICIT RELATION MAPPER ADDED HERE
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade) 
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  chunks    DocumentChunk[]
+}
+
+model DocumentChunk {
+  id         String   @id @default(cuid())
+  documentId String
+  content    String
+  // Ensure the dimension matches your embedding model (e.g., 3072 for text-embedding-3-large or Gemini)
+  embedding  Unsupported("vector(768)")? 
+  chunkIndex Int
+  createdAt  DateTime @default(now())
+
+  document   CandidateDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+}
+
+
+model JobContext {
+  id             String       @id @default(cuid())
+  conversationId String       @unique
+  jobDescription String
+  createdAt      DateTime     @default(now())
+
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
 }

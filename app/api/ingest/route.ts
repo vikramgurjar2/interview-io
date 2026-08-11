@@ -37,7 +37,9 @@ export async function POST(request: Request) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             model: "models/gemini-embedding-2",
-            content: { parts: [{ text: chunk }] }
+            content: { parts: [{ text: chunk }] },
+            outputDimensionality: 768
+
           }),
         }
       );
